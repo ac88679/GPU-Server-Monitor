@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>算力节点实时监控</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --mon-bg: #080d12;
+      --mon-panel: #101820;
+      --mon-panel-soft: #14212b;
+      --mon-line: #25363d;
+      --mon-strong-line: #3a4e56;
+      --mon-text: #edf7f5;
+      --mon-muted: #91a7ad;
+      --mon-blue: #45e0cc;
+      --mon-green: #5be5a4;
+      --mon-orange: #ffd166;
+      --mon-red: #ff7373;
+      --mon-purple: #94bdff;
+      --mon-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: var(--mon-mono);
+      background: var(--mon-bg);
+      color: var(--mon-text);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-width: 320px; background: var(--mon-bg); }
+    body { padding: 18px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 20px; font-weight: 650; }
+    h2 { font-size: 16px; font-weight: 650; }
+    h3 { font-size: 14px; font-weight: 650; }
+    button { font: inherit; }
+    .shell { width: min(1680px, 100%); margin: 0 auto; display: grid; gap: 7px; }
+    .topbar, .panel { border: 1px solid var(--mon-line); border-radius: 2px; background: var(--mon-panel); box-shadow: inset 3px 0 0 var(--mon-blue); overflow: hidden; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; }
+    .identity, .actions, .live, .panel-head, .legend, .status { display: flex; align-items: center; }
+    .identity { min-width: 0; gap: 11px; }
+    .identity > div:last-child { min-width: 0; }
+    .node-mark { width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 1px; background: var(--mon-blue); color: #071310; font: 650 14px var(--mon-mono); }
+    .hostline { margin-top: 3px; color: var(--mon-muted); font: 12px var(--mon-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+    .live, .status { gap: 6px; color: var(--mon-green); font-size: 13px; font-weight: 650; white-space: nowrap; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .is-ok { color: var(--mon-green) !important; }
+    .is-warn { color: var(--mon-orange) !important; }
+    .is-bad { color: var(--mon-red) !important; }
+    .range { display: inline-flex; padding: 2px; border: 1px solid var(--mon-line); border-radius: 2px; background: var(--mon-panel-soft); }
+    .range button { min-width: 46px; height: 31px; padding: 0 9px; border: 0; border-radius: 1px; color: var(--mon-muted); background: transparent; cursor: pointer; font-size: 14px; }
+    .range button:hover { color: var(--mon-text); background: color-mix(in srgb, var(--mon-blue) 8%, transparent); }
+    .range button[aria-pressed="true"] { background: color-mix(in srgb, var(--mon-blue) 11%, var(--mon-panel-soft)); color: var(--mon-blue); }
+    .metrics { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--mon-line); border-radius: 2px; background: var(--mon-panel); box-shadow: inset 3px 0 0 var(--mon-blue); }
+    .metric { min-width: 0; padding: 11px 12px; border-right: 1px solid var(--mon-line); }
+    .metric:last-child { border-right: 0; }
+    .label { color: var(--mon-muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+    .value { margin-top: 3px; font-size: 24px; font-weight: 650; letter-spacing: -.03em; white-space: nowrap; }
+    .value small { margin-left: 2px; color: var(--mon-muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+    .context { margin-top: 3px; color: var(--mon-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .attention { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: center; padding: 9px 12px; border: 1px solid var(--mon-line); border-radius: 2px; background: var(--mon-panel); box-shadow: inset 3px 0 0 var(--mon-blue); font-size: 12px; }
+    .attention-item { min-width: 0; display: flex; align-items: center; gap: 9px; padding: 0 14px; }
+    .attention-item:first-child { padding-left: 0; }
+    .attention-item:last-child { padding-right: 0; }
+    .attention-item + .attention-item { border-left: 1px solid var(--mon-strong-line); }
+    .attention strong { flex: 0 0 auto; color: var(--mon-orange); white-space: nowrap; }
+    .attention span { min-width: 0; color: var(--mon-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .panel-head { min-height: 50px; justify-content: space-between; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--mon-line); text-transform: uppercase; letter-spacing: .04em; }
+    .subtitle { margin-top: 2px; color: var(--mon-muted); font-size: 11px; }
+    .dashboard-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "trend trend" "gpu errors" "host network" "processes samples"; align-items: stretch; gap: 7px; }
+    .main-grid, .ops-grid { display: contents; }
+    .trend-panel { grid-area: trend; }
+    .gpu-panel { grid-area: gpu; }
+    .errors-panel { grid-area: errors; }
+    .host-panel { grid-area: host; }
+    .network-panel { grid-area: network; }
+    .processes-panel { grid-area: processes; }
+    .samples-panel { grid-area: samples; }
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .chart-pane { min-width: 0; padding: 12px 12px 6px; }
+    .chart-pane + .chart-pane { border-left: 1px solid var(--mon-line); }
+    .chart-titlebar { display: flex; align-items: flex-start; justify-content: space-between; gap: 9px; min-height: 38px; }
+    .chart-note { margin-top: 2px; color: var(--mon-muted); font-size: 11px; }
+    .legend { gap: 9px; flex-wrap: wrap; justify-content: flex-end; color: var(--mon-muted); font-size: 11px; }
+    .key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .key::before { content: ""; width: 9px; height: 2px; background: var(--series); }
+    .chart { display: block; width: 100%; height: 260px; }
+    .kv { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 4px 12px 9px; }
+    .kv > div { min-height: 38px; display: flex; align-items: center; border-bottom: 1px solid var(--mon-line); }
+    .kv > div:nth-last-child(-n+2) { border-bottom: 0; }
+    .kv-key { color: var(--mon-muted); font-size: 13px; }
+    .kv-val { justify-content: flex-end; font: 12px var(--mon-mono); text-align: right; }
+    .counters { display: grid; grid-template-columns: repeat(4,1fr); padding: 10px; gap: 1px; background: var(--mon-line); }
+    .counter { min-width: 0; min-height: 82px; padding: 11px; background: var(--mon-panel); }
+    .counter span { display: block; color: var(--mon-muted); font-size: 12px; }
+    .counter strong { display: block; margin-top: 5px; font: 650 18px var(--mon-mono); }
+    .counter small { display: block; margin-top: 2px; color: var(--mon-muted); font-size: 10px; }
+    .bars { padding: 8px 12px 10px; }
+    .bar-row { display: grid; grid-template-columns: 82px minmax(0,1fr) 92px; gap: 10px; align-items: center; min-height: 38px; font-size: 12px; }
+    .bar-label { color: var(--mon-muted); }
+    .bar { height: 7px; overflow: hidden; border-radius: 0; background: var(--mon-panel-soft); }
+    .bar i { display: block; width: var(--fill,0%); height: 100%; border-radius: inherit; background: var(--bar,var(--mon-blue)); }
+    .bar-value { text-align: right; font: 11px var(--mon-mono); }
+    .host-body { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(280px,.85fr); }
+    .host-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1px; padding-left: 1px; background: var(--mon-line); }
+    .host-fact { min-width: 0; min-height: 57px; padding: 9px 10px; background: var(--mon-panel); }
+    .host-fact span { display: block; color: var(--mon-muted); font-size: 10px; white-space: nowrap; }
+    .host-fact strong { display: block; margin-top: 5px; overflow: hidden; font: 650 13px var(--mon-mono); white-space: nowrap; text-overflow: ellipsis; }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { padding: 9px 12px; background: var(--mon-panel-soft); color: var(--mon-muted); font-weight: 650; text-align: left; white-space: nowrap; }
+    td { padding: 11px 12px; border-top: 1px solid var(--mon-line); white-space: nowrap; }
+    tbody tr:first-child td { border-top: 0; }
+    .num { text-align: right; font-family: var(--mon-mono); }
+    .process { display: flex; align-items: center; gap: 7px; }
+    .process-icon { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 1px; background: var(--mon-panel-soft); color: var(--mon-blue); font: 11px var(--mon-mono); }
+    .availability { padding: 11px 12px 12px; }
+    .availability-metrics { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; }
+    .mini { min-width: 0; padding: 9px; background: var(--mon-panel-soft); border-radius: 1px; }
+    .mini span { display: block; color: var(--mon-muted); font-size: 10px; }
+    .mini strong { display: block; margin-top: 3px; font: 650 14px var(--mon-mono); white-space: nowrap; }
+    .heartbeat { display: grid; grid-template-columns: repeat(72,1fr); gap: 2px; margin-top: 11px; height: 30px; }
+    .heartbeat i { min-width: 0; border-radius: 1px; background: color-mix(in srgb,var(--mon-green) 68%,var(--mon-panel)); }
+    .heartbeat i.missing { background: var(--mon-red); }
+    .axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--mon-muted); font: 10px var(--mon-mono); }
+    footer { display: flex; justify-content: space-between; gap: 12px; padding: 1px 3px; color: var(--mon-muted); font: 10px var(--mon-mono); }
+    @media (max-width:1120px) {
+      .metrics { grid-template-columns: repeat(4,1fr); }
+      .metric:nth-child(4) { border-right: 0; }
+      .metric:nth-child(-n+4) { border-bottom: 1px solid var(--mon-line); }
+      .host-body { grid-template-columns: 1fr; }
+      .host-facts { border-top: 1px solid var(--mon-line); padding-left: 0; }
+    }
+    @media (max-width:900px) {
+      body { padding: 10px; }
+      .dashboard-grid { grid-template-columns: 1fr; grid-template-areas: "trend" "gpu" "errors" "host" "network" "processes" "samples"; }
+      .counters { grid-template-columns: repeat(2,1fr); }
+    }
+    @media (max-width:600px) {
+      .topbar { display: grid; }
+      .identity { width: 100%; }
+      .actions { justify-content: flex-start; }
+      .metrics { grid-template-columns: repeat(2,1fr); }
+      .metric:nth-child(2n) { border-right: 0; }
+      .metric:nth-child(-n+6) { border-bottom: 1px solid var(--mon-line); }
+      .attention { grid-template-columns: 1fr; padding: 6px 10px; }
+      .attention-item { padding: 7px 0; }
+      .attention-item + .attention-item { border-left: 0; border-top: 1px solid var(--mon-line); }
+      .chart-grid { grid-template-columns: 1fr; }
+      .chart-pane + .chart-pane { border-left: 0; border-top: 1px solid var(--mon-line); }
+      .heartbeat { grid-template-columns: repeat(36,1fr); height: 28px; }
+      .heartbeat i:nth-child(n+37) { display:none; }
+      footer { display:grid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="identity">
+        <div class="node-mark">G1</div>
+        <div><h1>算力节点实时监控</h1><div class="hostline" id="hostline">正在连接监控服务…</div></div>
+      </div>
+      <div class="actions">
+        <div class="live" id="live-status"><span class="dot"></span><span>连接中</span></div>
+        <div class="range" role="group" aria-label="时间范围">
+          <button data-range="15m" aria-pressed="false">15m</button>
+          <button data-range="1h" aria-pressed="false">1h</button>
+          <button data-range="6h" aria-pressed="true">6h</button>
+          <button data-range="24h" aria-pressed="false">24h</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="metrics">
+      <div class="metric"><div class="label">GPU Core</div><div class="value" id="gpu-temp">—<small>°C</small></div><div class="context" id="gpu-temp-peak">峰值 —</div></div>
+      <div class="metric"><div class="label">HBM</div><div class="value" id="gpu-mem-temp">—<small>°C</small></div><div class="context" id="gpu-mem-temp-peak">峰值 —</div></div>
+      <div class="metric"><div class="label">GPU Util</div><div class="value is-ok" id="gpu-util">—<small>%</small></div><div class="context" id="gpu-util-note">SM 利用率</div></div>
+      <div class="metric"><div class="label">Power</div><div class="value" id="gpu-power">—<small>W</small></div><div class="context" id="gpu-power-limit">cap —</div></div>
+      <div class="metric"><div class="label">VRAM</div><div class="value" id="gpu-memory">—<small>GB</small></div><div class="context" id="gpu-memory-note">显存占用</div></div>
+      <div class="metric"><div class="label">P-State</div><div class="value" id="gpu-pstate">—</div><div class="context" id="gpu-clock">clock —</div></div>
+      <div class="metric"><div class="label">Network</div><div class="value" id="net-speed">—<small>Mb/s</small></div><div class="context" id="net-carrier">carrier —</div></div>
+      <div class="metric"><div class="label">Uptime</div><div class="value" id="uptime">—</div><div class="context" id="sample-count">— samples</div></div>
+    </section>
+
+    <section class="attention" aria-label="当前关注项">
+      <div class="attention-item"><strong>磁盘</strong><span id="disk-alert">等待数据</span></div>
+      <div class="attention-item"><strong>网络</strong><span id="net-alert">等待数据</span></div>
+      <div class="attention-item"><strong>温度</strong><span id="temp-alert">等待数据</span></div>
+    </section>
+
+    <section class="dashboard-grid">
+    <section class="main-grid">
+      <article class="panel trend-panel">
+        <div class="panel-head"><div><h2>运行趋势</h2><div class="subtitle" id="range-caption">过去 6 小时</div></div><div class="status" id="sample-status"><span class="dot"></span>采样连续</div></div>
+        <div class="chart-grid">
+          <div class="chart-pane">
+            <div class="chart-titlebar"><div><h3>GPU 温度</h3><div class="chart-note">Core / HBM · °C</div></div><div class="legend"><span class="key" style="--series:var(--mon-blue)">Core</span><span class="key" style="--series:var(--mon-orange)">HBM</span></div></div>
+            <svg id="temp-chart" class="chart" role="img" aria-label="GPU 核心和显存温度趋势"></svg>
+          </div>
+          <div class="chart-pane">
+            <div class="chart-titlebar"><div><h3>GPU 负载</h3><div class="chart-note">Util / Power · % / W</div></div><div class="legend"><span class="key" style="--series:var(--mon-green)">Util</span><span class="key" style="--series:var(--mon-purple)">Power</span></div></div>
+            <svg id="load-chart" class="chart" role="img" aria-label="GPU 利用率和功耗趋势"></svg>
+          </div>
+        </div>
+      </article>
+      <aside class="panel gpu-panel">
+        <div class="panel-head"><div><h2>GPU / PCIe 状态</h2><div class="subtitle">NVML 与驱动计数器</div></div><span class="status"><span class="dot"></span>正常</span></div>
+        <div class="kv">
+          <div class="kv-key">SM / Memory Clock</div><div class="kv-val" id="clock-detail">—</div>
+          <div class="kv-key">显存控制器利用率</div><div class="kv-val" id="gpu-mem-util">—</div>
+          <div class="kv-key">Clocks Event Reason</div><div class="kv-val" id="throttle-reason">—</div>
+          <div class="kv-key">PCIe Link</div><div class="kv-val" id="pcie-link">—</div>
+          <div class="kv-key">PCIe Replay Counter</div><div class="kv-val" id="pcie-replay">—</div>
+          <div class="kv-key">ECC Corrected / Uncorrected</div><div class="kv-val" id="ecc-detail">—</div>
+          <div class="kv-key">Driver</div><div class="kv-val" id="driver-version">—</div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="ops-grid">
+      <article class="panel errors-panel">
+        <div class="panel-head"><div><h2>内核与硬件错误</h2><div class="subtitle">本次启动周期累计</div></div><span class="status" id="error-status"><span class="dot"></span>未发现</span></div>
+        <div class="counters" id="error-counters"></div>
+      </article>
+      <article class="panel host-panel">
+        <div class="panel-head"><div><h2>主机资源</h2><div class="subtitle">/proc、PSI 与磁盘统计</div></div><span class="status"><span class="dot"></span>正常</span></div>
+        <div class="host-body">
+        <div class="bars">
+          <div class="bar-row"><span class="bar-label">CPU busy</span><span class="bar"><i id="cpu-bar"></i></span><span class="bar-value" id="cpu-value">—</span></div>
+          <div class="bar-row"><span class="bar-label">Memory</span><span class="bar"><i id="memory-bar" style="--bar:var(--mon-green)"></i></span><span class="bar-value" id="memory-value">—</span></div>
+          <div class="bar-row"><span class="bar-label">Swap</span><span class="bar"><i id="swap-bar" style="--bar:var(--mon-purple)"></i></span><span class="bar-value" id="swap-value">—</span></div>
+          <div class="bar-row"><span class="bar-label">Root FS</span><span class="bar"><i id="root-bar" style="--bar:var(--mon-orange)"></i></span><span class="bar-value" id="root-value">—</span></div>
+          <div class="bar-row"><span class="bar-label">Disk I/O</span><span class="bar"><i id="io-bar" style="--bar:var(--mon-purple)"></i></span><span class="bar-value" id="io-value">—</span></div>
+          <div class="bar-row"><span class="bar-label">I/O PSI</span><span class="bar"><i id="psi-bar" style="--bar:var(--mon-red)"></i></span><span class="bar-value" id="psi-value">—</span></div>
+        </div>
+        <div class="host-facts">
+          <div class="host-fact"><span>5 分钟负载</span><strong id="load5-value">—</strong></div>
+          <div class="host-fact"><span>15 分钟负载</span><strong id="load15-value">—</strong></div>
+          <div class="host-fact"><span>运行进程</span><strong id="procs-running">—</strong></div>
+          <div class="host-fact"><span>阻塞进程</span><strong id="procs-blocked">—</strong></div>
+          <div class="host-fact"><span>CPU 压力</span><strong id="psi-cpu-value">—</strong></div>
+          <div class="host-fact"><span>内存压力</span><strong id="psi-memory-value">—</strong></div>
+          <div class="host-fact"><span>在途 I/O</span><strong id="io-inflight-value">—</strong></div>
+          <div class="host-fact"><span>Boot ID</span><strong id="boot-id-value" title="—">—</strong></div>
+        </div>
+        </div>
+      </article>
+      <article class="panel network-panel">
+        <div class="panel-head"><div><h2>网络链路</h2><div class="subtitle" id="iface-label">—</div></div><span class="status" id="network-status"><span class="dot"></span>—</span></div>
+        <div class="kv">
+          <div class="kv-key">Speed / Duplex</div><div class="kv-val" id="speed-duplex">—</div>
+          <div class="kv-key">RX / TX Rate</div><div class="kv-val" id="net-rate">—</div>
+          <div class="kv-key">RX / TX Errors</div><div class="kv-val" id="net-errors">—</div>
+          <div class="kv-key">RX Drops</div><div class="kv-val" id="rx-drops">—</div>
+          <div class="kv-key">TX Drops（发送丢包）</div><div class="kv-val" id="tx-drops">—</div>
+          <div class="kv-key">Carrier Changes</div><div class="kv-val" id="carrier-changes">—</div>
+          <div class="kv-key">Operstate</div><div class="kv-val" id="operstate">—</div>
+        </div>
+      </article>
+      <article class="panel processes-panel">
+        <div class="panel-head"><div><h2>GPU 进程占用</h2><div class="subtitle">NVML 计算进程</div></div><span class="status" id="process-count">0 个计算进程</span></div>
+        <div class="table-wrap"><table><thead><tr><th>进程</th><th>PID</th><th class="num">GPU</th><th class="num">显存</th><th class="num">CPU</th></tr></thead><tbody id="process-body"></tbody></table></div>
+      </article>
+      <article class="panel samples-panel">
+        <div class="panel-head"><div><h2>在线率与采样完整性</h2><div class="subtitle">定位监控中断前的最后一秒</div></div><span class="status" id="continuity-status"><span class="dot"></span>连续</span></div>
+        <div class="availability">
+          <div class="availability-metrics">
+            <div class="mini"><span>采样成功率</span><strong id="sample-success">—</strong></div>
+            <div class="mini"><span>最大采样间隔</span><strong id="max-gap">—</strong></div>
+            <div class="mini"><span>缺失样本</span><strong id="missing-samples">—</strong></div>
+            <div class="mini"><span>服务运行</span><strong id="service-uptime">—</strong></div>
+          </div>
+          <div class="heartbeat" id="heartbeat" aria-label="采样连续性"></div>
+          <div class="axis"><span id="axis-start">-6h</span><span>中间</span><span>现在</span></div>
+        </div>
+      </article>
+    </section>
+    </section>
+    <footer><span id="collector-footer">collector: gpuserver-diag.service</span><span>dashboard: read-only · auto refresh</span></footer>
+  </main>
+  <script>
+    (() => {
+      const $ = id => document.getElementById(id);
+      const state = { range: '6h', history: [], current: null, historyBusy: false };
+      const ranges = { '15m': '过去 15 分钟', '1h': '过去 1 小时', '6h': '过去 6 小时', '24h': '过去 24 小时' };
+      const errorLabels = { xid:'NVIDIA Xid', pcie_aer:'PCIe AER', mce_edac:'MCE / EDAC', oom_kill:'OOM Kill', soft_lockup:'Soft Lockup', hung_task:'Hung Task', nic_timeout:'NIC Timeout', gpu_ecc:'GPU ECC' };
+      const errorSources = { xid:'kernel', pcie_aer:'kernel', mce_edac:'kernel', oom_kill:'journal', soft_lockup:'watchdog', hung_task:'kernel', nic_timeout:'driver', gpu_ecc:'NVML' };
+      const fmt = (v, digits=0, fallback='—') => Number.isFinite(Number(v)) ? Number(v).toFixed(digits) : fallback;
+      const clamp = v => Math.max(0, Math.min(100, Number(v) || 0));
+      const bytes = value => {
+        let v = Number(value);
+        if (!Number.isFinite(v)) return '—';
+        const units = ['B','KB','MB','GB','TB']; let i = 0;
+        while (v >= 1024 && i < units.length-1) { v /= 1024; i += 1; }
+        return `${v.toFixed(i >= 3 ? 1 : 0)} ${units[i]}`;
+      };
+      const rate = value => `${bytes(value)}/s`;
+      const duration = seconds => {
+        const s = Math.max(0, Number(seconds) || 0);
+        const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+        if (d) return `${d}d${h}h`; if (h) return `${h}h${m}m`; return `${m}m`;
+      };
+      const setText = (id, text) => { $(id).textContent = text; };
+      const setValue = (id, value, unit='') => { $(id).innerHTML = `${value}<small>${unit}</small>`; };
+      const setBar = (id, pct) => { $(id).style.setProperty('--fill', `${clamp(pct)}%`); };
+      const peak = key => {
+        const values = state.history.map(item => Number(item[key])).filter(Number.isFinite);
+        return values.length ? Math.max(...values) : null;
+      };
+
+      function renderCurrent(data) {
+        state.current = data;
+        const m = data.metrics || {}, service = data.service || {}, host = data.host || {};
+        const age = Number(service.last_sample_age_s);
+        $('live-status').className = `live ${age <= 4 ? 'is-ok' : 'is-bad'}`;
+        $('live-status').lastElementChild.textContent = age <= 4 ? `在线 · 最新采样 ${fmt(age,1)} 秒前` : '采样中断';
+        setText('hostline', `${host.hostname || 'gpuserver'} · ${m.gpu_name || 'GPU'} · ${location.host}`);
+        setValue('gpu-temp', fmt(m.gpu_temp_c), '°C');
+        setValue('gpu-mem-temp', fmt(m.gpu_mem_temp_c), '°C');
+        setValue('gpu-util', fmt(m.gpu_util_pct), '%');
+        setText('gpu-util-note', m.gpu_util_pct >= 90 ? 'SM 持续繁忙' : 'SM 利用率');
+        setValue('gpu-power', fmt(m.gpu_power_w), 'W');
+        setText('gpu-power-limit', `cap ${fmt(m.gpu_power_limit_w)}W`);
+        const usedGiB = Number(m.gpu_mem_used_mib) / 1024, totalGiB = Number(m.gpu_mem_total_mib) / 1024;
+        setValue('gpu-memory', Number.isFinite(usedGiB) ? usedGiB.toFixed(1) : '—', Number.isFinite(totalGiB) ? `/${totalGiB.toFixed(0)}GB` : 'GB');
+        setText('gpu-memory-note', Number.isFinite(usedGiB) && totalGiB ? `${(usedGiB/totalGiB*100).toFixed(1)}% 已使用` : '显存占用');
+        setText('gpu-pstate', m.gpu_pstate || '—');
+        setText('gpu-clock', `clock ${fmt(m.gpu_sm_clock_mhz)}MHz`);
+        setValue('net-speed', fmt(m.net_speed_mbps), 'Mb/s');
+        setText('net-carrier', Number(m.net_carrier) === 1 ? 'carrier up' : 'carrier down');
+        setText('uptime', duration(m.uptime_s));
+        setText('sample-count', `${Number(service.sample_count || 0).toLocaleString()} samples`);
+
+        const free = bytes(m.root_free_bytes);
+        setText('disk-alert', `根分区 ${fmt(m.root_used_pct)}%，剩余 ${free}`);
+        setText('net-alert', `RX drops 累计 ${Number(m.net_rx_dropped || 0).toLocaleString()}，错误 ${Number(m.net_rx_errors || 0).toLocaleString()}`);
+        setText('temp-alert', `HBM 峰值 ${fmt(peak('gpu_mem_temp_c'))}°C，当前 ${fmt(m.gpu_mem_temp_c)}°C`);
+
+        setText('clock-detail', `${fmt(m.gpu_sm_clock_mhz)} / ${fmt(m.gpu_mem_clock_mhz)} MHz`);
+        setText('gpu-mem-util', `${fmt(m.gpu_mem_util_pct)}%`);
+        setText('throttle-reason', m.gpu_throttle_reason || '—');
+        $('throttle-reason').className = `kv-val ${String(m.gpu_throttle_reason).includes('Power') ? 'is-warn' : ''}`;
+        setText('pcie-link', `Gen${fmt(m.gpu_pcie_gen)} x${fmt(m.gpu_pcie_width)}`);
+        setText('pcie-replay', fmt(m.gpu_pcie_replay));
+        setText('ecc-detail', `${fmt(m.gpu_ecc_corrected)} / ${fmt(m.gpu_ecc_uncorrected)}`);
+        setText('driver-version', m.gpu_driver_version || '—');
+
+        const memUsed = Number(m.mem_total_kb) - Number(m.mem_available_kb), memPct = memUsed / Number(m.mem_total_kb) * 100;
+        const swapUsed = Number(m.swap_total_kb) - Number(m.swap_free_kb), swapPct = Number(m.swap_total_kb) ? swapUsed / Number(m.swap_total_kb) * 100 : 0;
+        setBar('cpu-bar', m.cpu_busy_pct); setText('cpu-value', `${fmt(m.cpu_busy_pct,1)}%`);
+        setBar('memory-bar', memPct); setText('memory-value', `${(memUsed/1024/1024).toFixed(1)}/${(Number(m.mem_total_kb)/1024/1024).toFixed(0)}G`);
+        setBar('swap-bar', swapPct); setText('swap-value', `${(swapUsed/1024).toFixed(0)}M/${(Number(m.swap_total_kb)/1024/1024).toFixed(0)}G`);
+        setBar('root-bar', m.root_used_pct); setText('root-value', `${fmt(m.root_used_pct)}%`);
+        const io = Number(m.disk_read_bps || 0) + Number(m.disk_write_bps || 0); setBar('io-bar', Math.min(100,io/1024/1024)); setText('io-value', rate(io));
+        setBar('psi-bar', m.psi_io_some10); setText('psi-value', `${fmt(m.psi_io_some10,2)}%`);
+        setText('load5-value', fmt(m.load5,2));
+        setText('load15-value', fmt(m.load15,2));
+        setText('procs-running', fmt(m.procs_running));
+        setText('procs-blocked', fmt(m.procs_blocked));
+        setText('psi-cpu-value', `${fmt(m.psi_cpu_some10,2)}%`);
+        setText('psi-memory-value', `${fmt(m.psi_mem_some10,2)}%`);
+        setText('io-inflight-value', fmt(m.io_inflight));
+        const bootId = String(m.boot_id || '—');
+        setText('boot-id-value', bootId === '—' ? bootId : `${bootId.slice(0,8)}…`);
+        $('boot-id-value').title = bootId;
+
+        setText('iface-label', `${host.interface || 'interface'} · sysfs`);
+        setText('speed-duplex', `${fmt(m.net_speed_mbps)}M / ${m.net_duplex || '—'}`);
+        setText('net-rate', `${rate(m.net_rx_bps)} / ${rate(m.net_tx_bps)}`);
+        setText('net-errors', `${fmt(m.net_rx_errors)} / ${fmt(m.net_tx_errors)}`);
+        setText('rx-drops', Number(m.net_rx_dropped || 0).toLocaleString());
+        setText('tx-drops', Number(m.net_tx_dropped || 0).toLocaleString());
+        setText('carrier-changes', fmt(m.net_carrier_changes));
+        setText('operstate', m.net_operstate || '—');
+        $('network-status').lastChild.textContent = Number(m.net_carrier) === 1 ? 'carrier up' : 'carrier down';
+        $('network-status').className = `status ${Number(m.net_carrier) === 1 ? 'is-ok' : 'is-bad'}`;
+
+        renderErrors(data.errors || {});
+        renderProcesses(data.processes || []);
+        const serviceAge = Date.now()/1000 - Number(service.started_at || Date.now()/1000);
+        setText('service-uptime', duration(serviceAge));
+        setText('collector-footer', `collector: gpuserver-diag.service · interval: ${service.sample_interval_s}s · log: ${bytes(service.log_bytes)}`);
+      }
+
+      function renderErrors(errors) {
+        const total = Object.values(errors).reduce((sum,value) => sum + (Number(value)||0),0);
+        $('error-status').className = `status ${total ? 'is-bad' : 'is-ok'}`;
+        $('error-status').lastChild.textContent = total ? `${total} 项` : '未发现';
+        $('error-counters').innerHTML = Object.keys(errorLabels).map(key => `<div class="counter"><span>${errorLabels[key]}</span><strong class="${Number(errors[key]) ? 'is-bad':'is-ok'}">${Number(errors[key]||0)}</strong><small>${errorSources[key]}</small></div>`).join('');
+      }
+
+      function renderProcesses(rows) {
+        setText('process-count', `${rows.length} 个计算进程`);
+        $('process-body').innerHTML = rows.length ? rows.map(row => `<tr><td><div class="process"><span class="process-icon">P</span><span>${escapeHtml(row.name||'process')}</span></div></td><td>${row.pid}</td><td class="num">${fmt(row.gpu_util_pct)}%</td><td class="num">${fmt(row.gpu_memory_mib)} MiB</td><td class="num">${fmt(row.cpu_pct,1)}%</td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--mon-muted)">当前没有 NVML 计算进程</td></tr>';
+      }
+      function escapeHtml(value) { const div=document.createElement('div'); div.textContent=String(value); return div.innerHTML; }
+
+      function renderContinuity() {
+        const points = state.history;
+        const gaps = [];
+        for (let i=1;i<points.length;i++) gaps.push(Number(points[i].ts)-Number(points[i-1].ts));
+        const expected = { '15m':1,'1h':5,'6h':30,'24h':60 }[state.range];
+        const maxGap = gaps.length ? Math.max(...gaps) : 0;
+        const missing = gaps.reduce((sum,gap)=>sum+Math.max(0,Math.round(gap/expected)-1),0);
+        const expectedCount = points.length + missing;
+        setText('sample-success', expectedCount ? `${(points.length/expectedCount*100).toFixed(2)}%` : '—');
+        setText('max-gap', maxGap ? `${maxGap.toFixed(1)}s` : '—');
+        setText('missing-samples', String(missing));
+        const continuous = !maxGap || maxGap <= expected*2.2;
+        $('continuity-status').className = `status ${continuous?'is-ok':'is-bad'}`;
+        $('continuity-status').lastChild.textContent = continuous ? '连续' : '有缺口';
+        $('sample-status').className = `status ${continuous?'is-ok':'is-bad'}`;
+        $('sample-status').lastChild.textContent = continuous ? '采样连续' : '存在缺口';
+        const slots = 72, start = Date.now()/1000 - ({'15m':900,'1h':3600,'6h':21600,'24h':86400}[state.range]), slotSize = ({'15m':900,'1h':3600,'6h':21600,'24h':86400}[state.range])/slots;
+        const present = Array(slots).fill(false);
+        points.forEach(point => { const index=Math.floor((Number(point.ts)-start)/slotSize); if(index>=0&&index<slots)present[index]=true; });
+        $('heartbeat').innerHTML = present.map(ok=>`<i class="${ok?'':'missing'}"></i>`).join('');
+        setText('axis-start', `-${state.range}`);
+      }
+
+      function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+      function drawChart(svg, points, config) {
+        const width=Math.max(280,Math.round(svg.getBoundingClientRect().width||420)), height=190;
+        const m={top:10,right:12,bottom:23,left:32}, iw=width-m.left-m.right, ih=height-m.top-m.bottom;
+        const x=i=>m.left+(points.length>1?i/(points.length-1):0)*iw, y=v=>m.top+(config.max-v)/(config.max-config.min)*ih;
+        const line=css('--mon-line'), muted=css('--mon-muted'), panel=css('--mon-panel'); let out='';
+        config.ticks.forEach(v=>{const py=y(v);out+=`<line x1="${m.left}" y1="${py}" x2="${width-m.right}" y2="${py}" stroke="${line}"/><text x="${m.left-6}" y="${py+3}" fill="${muted}" font-size="9" text-anchor="end">${v}</text>`;});
+        const tickCount=width<390?3:4;
+        for(let n=0;n<tickCount;n++){const i=Math.round(Math.max(0,points.length-1)*n/(tickCount-1)),px=x(i);out+=`<line x1="${px}" y1="${m.top}" x2="${px}" y2="${height-m.bottom}" stroke="${line}" stroke-dasharray="2 3"/><text x="${px}" y="${height-6}" fill="${muted}" font-size="9" text-anchor="middle">${n===tickCount-1?'现在':n===0?'-'+state.range:''}</text>`;}
+        (config.limits||[]).forEach(l=>{const py=y(l.value);out+=`<line x1="${m.left}" y1="${py}" x2="${width-m.right}" y2="${py}" stroke="${l.color}" stroke-dasharray="5 4"/><rect x="${width-m.right-31}" y="${py-7}" width="31" height="13" fill="${panel}"/><text x="${width-m.right-2}" y="${py+3}" fill="${l.color}" font-size="8" text-anchor="end">${l.label}</text>`;});
+        config.series.forEach((series,index)=>{const valid=points.map((d,i)=>({i,v:Number(d[series.key])})).filter(d=>Number.isFinite(d.v));if(!valid.length)return;const path=valid.map((d,i)=>`${i?'L':'M'}${x(d.i).toFixed(1)},${y(d.v).toFixed(1)}`).join(' ');if(index===0){const first=valid[0],last=valid[valid.length-1],base=y(config.min);out+=`<path d="M${x(first.i)},${base} ${path} L${x(last.i)},${base} Z" fill="${series.color}" fill-opacity=".07"/>`;}out+=`<path d="${path}" fill="none" stroke="${series.color}" stroke-width="${index?1.6:2}" stroke-linecap="round" stroke-linejoin="round"/>`;});
+        svg.setAttribute('viewBox',`0 0 ${width} ${height}`); svg.innerHTML=out;
+      }
+      function renderCharts(){
+        drawChart($('temp-chart'),state.history,{min:40,max:100,ticks:[40,50,60,70,80,90,100],limits:[{value:85,label:'85°C',color:css('--mon-red')}],series:[{key:'gpu_temp_c',color:css('--mon-blue')},{key:'gpu_mem_temp_c',color:css('--mon-orange')}]});
+        drawChart($('load-chart'),state.history,{min:0,max:150,ticks:[0,50,100,150],limits:[{value:Number(state.current?.metrics?.gpu_power_limit_w)||100,label:`${fmt(state.current?.metrics?.gpu_power_limit_w)}W`,color:css('--mon-red')}],series:[{key:'gpu_util_pct',color:css('--mon-green')},{key:'gpu_power_w',color:css('--mon-purple')}]});
+        setText('gpu-temp-peak',`峰值 ${fmt(peak('gpu_temp_c'))}°C`); setText('gpu-mem-temp-peak',`峰值 ${fmt(peak('gpu_mem_temp_c'))}°C`); renderContinuity();
+      }
+      async function loadCurrent(){
+        try{const response=await fetch('/api/current',{cache:'no-store'});if(!response.ok)throw new Error(response.status);renderCurrent(await response.json());}
+        catch(error){$('live-status').className='live is-bad';$('live-status').lastElementChild.textContent='连接失败';}
+      }
+      async function loadHistory(){
+        if(state.historyBusy)return;state.historyBusy=true;
+        try{const response=await fetch(`/api/history?range=${encodeURIComponent(state.range)}`,{cache:'no-store'});if(!response.ok)throw new Error(response.status);state.history=(await response.json()).points||[];renderCharts();}
+        finally{state.historyBusy=false;}
+      }
+      document.querySelectorAll('[data-range]').forEach(button=>button.addEventListener('click',()=>{state.range=button.dataset.range;document.querySelectorAll('[data-range]').forEach(other=>other.setAttribute('aria-pressed',String(other===button)));setText('range-caption',ranges[state.range]);loadHistory();}));
+      let resizeTimer=0;new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(renderCharts,80);}).observe(document.querySelector('.chart-grid'));
+      setText('range-caption',ranges[state.range]); loadCurrent().then(loadHistory); setInterval(loadCurrent,2000); setInterval(loadHistory,10000);
+    })();
+  </script>
+</body>
+</html>

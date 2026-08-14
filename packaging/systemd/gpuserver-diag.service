@@ -1,0 +1,35 @@
+[Unit]
+Description=GPU server diagnostics collector and monitoring dashboard
+After=network-online.target nvidia-persistenced.service local-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/gpuserver-monitor
+EnvironmentFile=-/etc/default/gpuserver-monitor
+ExecStart=/opt/gpuserver-monitor/.venv/bin/python /opt/gpuserver-monitor/gpuserver_monitor.py
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=15s
+Nice=10
+IOSchedulingClass=idle
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+
+# The process remains root for kernel journal compatibility, but has no mutation API.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/log/gpuserver-diag
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

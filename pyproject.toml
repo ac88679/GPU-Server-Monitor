@@ -1,0 +1,14 @@
+[project]
+name = "gpuserver-monitor"
+version = "1.0.0"
+description = "Lightweight GPU server diagnostics collector and monitoring dashboard"
+requires-python = ">=3.12"
+dependencies = [
+    "nvidia-ml-py>=12.560.30,<14",
+]
+
+[dependency-groups]
+dev = []
+
+[tool.uv]
+package = false

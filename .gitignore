@@ -1,0 +1,9 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*.log
+*.csv
+.DS_Store
+.idea/
+.vscode/
