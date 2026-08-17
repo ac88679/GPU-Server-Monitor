@@ -113,6 +113,14 @@ class HttpHandlerTests(unittest.TestCase):
             self.assertIn(f'id="{element_id}"', text)
             self.assertIn(f"'{element_id}'", text)
 
+    def test_power_chart_axis_tracks_limit_and_history_peak(self):
+        index = Path(__file__).parents[1] / "static" / "index.html"
+        text = index.read_text(encoding="utf-8")
+        self.assertIn("function powerChartScale(points,powerLimit)", text)
+        self.assertIn("Math.max(100,Number(powerLimit)||0,peak)", text)
+        self.assertIn("max:powerScale.max,ticks:powerScale.ticks", text)
+        self.assertNotIn("state.history,{min:0,max:150", text)
+
 
 if __name__ == "__main__":
     unittest.main()

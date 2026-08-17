@@ -432,9 +432,18 @@
         config.series.forEach((series,index)=>{const valid=points.map((d,i)=>({i,v:Number(d[series.key])})).filter(d=>Number.isFinite(d.v));if(!valid.length)return;const path=valid.map((d,i)=>`${i?'L':'M'}${x(d.i).toFixed(1)},${y(d.v).toFixed(1)}`).join(' ');if(index===0){const first=valid[0],last=valid[valid.length-1],base=y(config.min);out+=`<path d="M${x(first.i)},${base} ${path} L${x(last.i)},${base} Z" fill="${series.color}" fill-opacity=".07"/>`;}out+=`<path d="${path}" fill="none" stroke="${series.color}" stroke-width="${index?1.6:2}" stroke-linecap="round" stroke-linejoin="round"/>`;});
         svg.setAttribute('viewBox',`0 0 ${width} ${height}`); svg.innerHTML=out;
       }
+      function powerChartScale(points,powerLimit) {
+        const peak=Math.max(0,...points.map(point=>Number(point.gpu_power_w)).filter(Number.isFinite));
+        const required=Math.max(100,Number(powerLimit)||0,peak), step=required>700?200:required>350?100:50;
+        const max=Math.max(150,Math.ceil(required*1.08/step)*step), ticks=[];
+        for(let value=0;value<=max;value+=step)ticks.push(value);
+        return {max,ticks};
+      }
       function renderCharts(){
+        const powerLimit=Number(state.current?.metrics?.gpu_power_limit_w)||100;
+        const powerScale=powerChartScale(state.history,powerLimit);
         drawChart($('temp-chart'),state.history,{min:40,max:100,ticks:[40,50,60,70,80,90,100],limits:[{value:85,label:'85°C',color:css('--mon-red')}],series:[{key:'gpu_temp_c',color:css('--mon-blue')},{key:'gpu_mem_temp_c',color:css('--mon-orange')}]});
-        drawChart($('load-chart'),state.history,{min:0,max:150,ticks:[0,50,100,150],limits:[{value:Number(state.current?.metrics?.gpu_power_limit_w)||100,label:`${fmt(state.current?.metrics?.gpu_power_limit_w)}W`,color:css('--mon-red')}],series:[{key:'gpu_util_pct',color:css('--mon-green')},{key:'gpu_power_w',color:css('--mon-purple')}]});
+        drawChart($('load-chart'),state.history,{min:0,max:powerScale.max,ticks:powerScale.ticks,limits:[{value:powerLimit,label:`${fmt(powerLimit)}W`,color:css('--mon-red')}],series:[{key:'gpu_util_pct',color:css('--mon-green')},{key:'gpu_power_w',color:css('--mon-purple')}]});
         setText('gpu-temp-peak',`峰值 ${fmt(peak('gpu_temp_c'))}°C`); setText('gpu-mem-temp-peak',`峰值 ${fmt(peak('gpu_mem_temp_c'))}°C`); renderContinuity();
       }
       async function loadCurrent(){
